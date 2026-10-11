@@ -64,10 +64,7 @@
 
   # figure out how to configure
   # keyboard layout: colemak/us
-  # automatically adjust brightness: off
-  # remap caps lock to control
-  # control+command to drag windows
-  # allow discord to show desktop notifications
+  # remap caps lock to escape?
   # show bluetooth, weather in menu bar
   # require password after display is turned off: immediately
   # set max battery charge to 80%
@@ -86,6 +83,7 @@
       "discord"
       "tailscale-app"
       "visual-studio-code"
+      "caffeine"
     ];
   };
 }
