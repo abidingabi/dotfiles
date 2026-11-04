@@ -64,12 +64,14 @@
 
   # figure out how to configure
   # keyboard layout: colemak/us
-  # remap caps lock to escape?
+  # remap caps lock to escape
   # show bluetooth, weather in menu bar
   # require password after display is turned off: immediately
   # set max battery charge to 80%
   # enable clipboard manager
   # always show scrollbars
+  # install backblaze
+  # add /opt/homebrew to fish path
 
   # services
   programs.fish.enable = true;
