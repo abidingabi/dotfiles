@@ -6,6 +6,8 @@
       enable = true;
       lfs.enable = true;
 
+      ignores = [ ".DS_Store" ];
+
       settings = {
         user = {
           name = "Abigail Goz";
