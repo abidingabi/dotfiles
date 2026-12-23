@@ -44,11 +44,16 @@
   system.defaults = {
     # dock settings
     # manually disable: "Show suggested and recent apps in the dock"
+    # 
+    # manually run:
+    # defaults write com.apple.dock size-immutable -bool true && killall Dock
+    # when dock resized to a pleasing size
     dock = {
       autohide = false;
       persistent-apps = [
         { app = "/Applications/Firefox.app"; }
         { app = "/Users/abi/Applications/Home Manager Apps/Kitty.app"; }
+        { app = "/System/Applications/Preview.app"; }
         { app = "/Users/abi/Applications/Home Manager Apps/Emacs.app"; }
         { app = "/Applications/Visual Studio Code.app"; }
         { app = "/Applications/Discord.app"; }
@@ -72,6 +77,11 @@
   # always show scrollbars
   # install backblaze
   # add /opt/homebrew to fish path
+  # disable "automatically adjust brightness"
+  # disable "Correct spelling automatically"
+  # disable "Capitalize words automatically"
+  # disable "Automatically rearrange Spaces based on most recent use"
+  # disable "Drag windows to top of screen to enter Mission Control"
 
   # services
   programs.fish.enable = true;
@@ -85,7 +95,7 @@
       "discord"
       "tailscale-app"
       "visual-studio-code"
-      "caffeine"
+      "steam"
     ];
   };
 }

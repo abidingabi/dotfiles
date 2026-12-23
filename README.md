@@ -21,4 +21,4 @@ To deploy to headless systems, run:
 ./deploy-to-headless-systems.sh
 ```
 
-This requires ssh access to root on the headless systems, and assumes that both the local and remote systems are running NixOS.
+This requires ssh access to root on the headless systems and builds remotely on the target host.

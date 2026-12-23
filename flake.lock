@@ -107,11 +107,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1742683304,
-        "narHash": "sha256-cJgLtksaxgsX9TjnYxqmuHnRzXow74IR5GluVsFGSOk=",
+        "lastModified": 1798055920,
+        "narHash": "sha256-atDXv7j7BJIo2/BoZ3cD0eqtCG7YehjYyevCPeX7L+4=",
         "owner": "abidingabi",
         "repo": "signal-flags",
-        "rev": "d2f0ef94276f0bf8a5d491185ec6282613b9d47a",
+        "rev": "376bc09ff0aa087e385e6da95f5a7c45e4a59641",
         "type": "github"
       },
       "original": {
