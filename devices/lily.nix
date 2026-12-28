@@ -10,6 +10,7 @@
     ../services/nixos/tailscale.nix
     ../services/nixos/web-server.nix
 
+    ../services/nixos/beancount-entry.nix
     ../services/nixos/minecraft-server.nix
     ../services/nixos/rss.nix
 

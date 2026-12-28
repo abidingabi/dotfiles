@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Beancount Entry</title>
+  <script src="/static/tailwindcss-3.4.17.js"></script>
+  <script defer src="/static/alpinejs-3.17.6.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <main
+    class="mx-auto w-full max-w-lg px-4 py-6 sm:py-10"
+    x-data="txApp()"
+    x-init="init()"
+    @keydown.window="handleGlobalKey($event)"
+  >
+    <header class="mb-6 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight text-white">New Transaction</h1>
+        <p class="text-xs text-slate-400" x-text="ledgerSummary"></p>
+      </div>
+      <button
+        type="button"
+        @click="syncIndex()"
+        :disabled="syncing"
+        title="Refresh ledger index (Alt+R)"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+      >
+        <svg class="h-3.5 w-3.5" :class="{ 'animate-spin': syncing }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.64 18.36A9 9 0 0 0 20.49 15M18.36 5.64A9 9 0 0 0 3.51 9" />
+        </svg>
+        <span x-text="syncing ? 'Syncing...' : 'Sync'"></span>
+      </button>
+    </header>
+
+    <div
+      x-cloak
+      x-show="status.message"
+      x-transition
+      class="mb-4 rounded-xl border px-4 py-3 text-sm"
+      :class="status.type === 'error'
+        ? 'border-rose-500/40 bg-rose-950/60 text-rose-200'
+        : 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'"
+    >
+      <div class="flex items-start justify-between gap-2">
+        <span x-text="status.message"></span>
+        <button type="button" @click="status.message = ''" class="text-xs opacity-70 hover:opacity-100">Dismiss</button>
+      </div>
+    </div>
+
+    <form
+      @submit.prevent="submit()"
+      class="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 shadow-xl sm:p-6"
+    >
+      <!-- Date & Amount/Currency -->
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label for="date" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">Date</label>
+          <input
+            id="date"
+            type="date"
+            required
+            x-model="form.date"
+            class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div>
+          <label for="amount" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">
+            Amount <span class="hidden sm:inline text-slate-500">(/)</span>
+          </label>
+          <div class="flex">
+            <input
+              id="amount"
+              x-ref="amount"
+              type="number"
+              inputmode="decimal"
+              step="0.01"
+              min="0.01"
+              required
+              placeholder="0.00"
+              x-model="form.amount"
+              class="w-full rounded-l-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+            <input
+              id="currency"
+              type="text"
+              required
+              maxlength="20"
+              x-model="form.currency"
+              @input="currencyTouched = true"
+              aria-label="Currency"
+              class="w-20 rounded-r-xl border border-l-0 border-slate-700 bg-slate-800 px-2.5 py-2.5 text-center text-sm font-medium uppercase text-slate-100 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Payee Combobox -->
+      <div class="relative" @click.outside="closeDropdown('payee')">
+        <label for="payee" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">Payee</label>
+        <input
+          id="payee"
+          type="text"
+          autocomplete="off"
+          placeholder="Search or enter payee"
+          x-model="form.payee"
+          @focus="openDropdown('payee')"
+          @input="onDropdownInput('payee')"
+          @keydown="onDropdownKey($event, 'payee')"
+          class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+        />
+        <ul
+          x-cloak
+          x-show="dropdown.open === 'payee' && filteredPayees.length > 0"
+          class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+        >
+          <template x-for="(item, idx) in filteredPayees" :key="item.payee">
+            <li
+              @mousedown.prevent="selectPayee(item)"
+              @mouseenter="dropdown.index = idx"
+              class="cursor-pointer px-3 py-2 text-sm"
+              :class="idx === dropdown.index ? 'bg-indigo-600 text-white' : 'text-slate-200 hover:bg-slate-800'"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate font-medium" x-text="item.payee"></span>
+                <span class="shrink-0 text-xs opacity-70" x-text="item.count"></span>
+              </div>
+              <div
+                x-show="item.top_expense || item.top_source"
+                class="mt-0.5 truncate text-xs opacity-70"
+                x-text="[item.top_expense, item.top_source].filter(Boolean).join(' ← ')"
+              ></div>
+            </li>
+          </template>
+        </ul>
+      </div>
+
+      <!-- Narration -->
+      <div>
+        <label for="narration" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">Narration</label>
+        <input
+          id="narration"
+          type="text"
+          autocomplete="off"
+          placeholder="Optional description"
+          x-model="form.narration"
+          class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+        />
+      </div>
+
+      <!-- To Account Combobox -->
+      <div class="relative" @click.outside="closeDropdown('to')">
+        <label for="to_account" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">To (Expense / Destination)</label>
+        <input
+          id="to_account"
+          type="text"
+          required
+          autocomplete="off"
+          placeholder="e.g. Expenses:Food:Groceries"
+          x-model="form.to_account"
+          @focus="openDropdown('to')"
+          @input="onDropdownInput('to')"
+          @keydown="onDropdownKey($event, 'to')"
+          class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+        />
+        <ul
+          x-cloak
+          x-show="dropdown.open === 'to' && filteredAccounts('to').length > 0"
+          class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+        >
+          <template x-for="(acct, idx) in filteredAccounts('to')" :key="acct">
+            <li
+              @mousedown.prevent="selectAccount('to', acct)"
+              @mouseenter="dropdown.index = idx"
+              class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 font-mono text-xs"
+              :class="idx === dropdown.index ? 'bg-indigo-600 text-white' : 'text-slate-200 hover:bg-slate-800'"
+            >
+              <span class="truncate" x-text="acct"></span>
+              <span class="shrink-0 opacity-70" x-text="accountMeta[acct]?.count ?? 0"></span>
+            </li>
+          </template>
+        </ul>
+      </div>
+
+      <!-- Swap button -->
+      <div class="flex justify-end">
+        <button
+          type="button"
+          @click="swapAccounts()"
+          class="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+        >
+          Swap To / From
+        </button>
+      </div>
+
+      <!-- From Account Combobox -->
+      <div class="relative !mt-1" @click.outside="closeDropdown('from')">
+        <label for="from_account" class="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">From (Source Account)</label>
+        <input
+          id="from_account"
+          type="text"
+          required
+          autocomplete="off"
+          placeholder="e.g. Liabilities:CreditCard"
+          x-model="form.from_account"
+          @focus="openDropdown('from')"
+          @input="onDropdownInput('from')"
+          @keydown="onDropdownKey($event, 'from')"
+          class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+        />
+        <ul
+          x-cloak
+          x-show="dropdown.open === 'from' && filteredAccounts('from').length > 0"
+          class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+        >
+          <template x-for="(acct, idx) in filteredAccounts('from')" :key="acct">
+            <li
+              @mousedown.prevent="selectAccount('from', acct)"
+              @mouseenter="dropdown.index = idx"
+              class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 font-mono text-xs"
+              :class="idx === dropdown.index ? 'bg-indigo-600 text-white' : 'text-slate-200 hover:bg-slate-800'"
+            >
+              <span class="truncate" x-text="acct"></span>
+              <span class="shrink-0 opacity-70" x-text="accountMeta[acct]?.count ?? 0"></span>
+            </li>
+          </template>
+        </ul>
+      </div>
+
+      <!-- Receipt: Firefox on Android only offers the camera here if it has the camera permission -->
+      <div>
+        <div class="mb-1.5 flex items-center justify-between">
+          <label for="receipt" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Receipt (optional)</label>
+          <button
+            type="button"
+            x-cloak
+            x-show="hasReceipt"
+            @click="clearReceipt()"
+            class="text-xs text-slate-400 hover:text-white"
+          >Remove</button>
+        </div>
+        <input
+          id="receipt"
+          x-ref="receipt"
+          type="file"
+          accept="image/*"
+          @change="hasReceipt = $event.target.files.length > 0"
+          class="w-full rounded-xl border border-slate-700 bg-slate-950 text-sm text-slate-300 outline-none file:mr-3 file:border-0 file:bg-slate-800 file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-slate-100 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+        />
+      </div>
+
+      <button
+        type="submit"
+        :disabled="submitting"
+        class="mt-2 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-950/50 transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <span x-text="submitting ? 'Saving & Pushing...' : 'Add Transaction'"></span>
+      </button>
+    </form>
+
+    <p class="mt-4 hidden text-center text-xs text-slate-500 sm:block">
+      Shortcuts:
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">/</kbd> amount ·
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">↑↓</kbd> +
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">Enter</kbd> select ·
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">Esc</kbd> close ·
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">Alt+R</kbd> sync ·
+      <kbd class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">⌘/Ctrl+Enter</kbd> submit
+    </p>
+  </main>
+
+  <script>
+    function todayISO() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function txApp() {
+      return {
+        accounts: [],
+        accountMeta: {},
+        payees: [],
+        defaultCurrency: 'USD',
+        currencyTouched: false,
+        syncing: false,
+        submitting: false,
+        hasReceipt: false,
+        status: { type: 'success', message: '' },
+        dropdown: { open: null, index: 0 },
+        form: {
+          date: todayISO(),
+          amount: '',
+          currency: 'USD',
+          payee: '',
+          narration: '',
+          to_account: '',
+          from_account: '',
+        },
+
+        get ledgerSummary() {
+          if (!this.accounts.length) return 'Loading ledger...';
+          return `${this.accounts.length} open accounts · ${this.payees.length} payees`;
+        },
+
+        get filteredPayees() {
+          const q = (this.form.payee || '').trim().toLowerCase();
+          const list = q
+            ? this.payees.filter((p) => p.payee.toLowerCase().includes(q))
+            : this.payees;
+          return list.slice(0, 12);
+        },
+
+        filteredAccounts(kind) {
+          const val = kind === 'to' ? this.form.to_account : this.form.from_account;
+          const q = (val || '').trim().toLowerCase();
+          const list = q
+            ? this.accounts.filter((a) => a.toLowerCase().includes(q))
+            : this.accounts;
+          return list.slice(0, 15);
+        },
+
+        async init() {
+          await this.syncIndex(false);
+        },
+
+        applyIndex(data) {
+          this.accounts = data.accounts || [];
+          this.accountMeta = data.account_meta || {};
+          this.payees = data.payees || [];
+          this.defaultCurrency = data.default_currency || 'USD';
+          if (!this.currencyTouched) {
+            this.form.currency = this.defaultCurrency;
+          }
+        },
+
+        async syncIndex(force = true) {
+          this.syncing = true;
+          try {
+            const url = force ? '/api/index?refresh=true' : '/api/index';
+            const res = await fetch(url);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed to sync ledger');
+            this.applyIndex(data);
+            if (force) {
+              this.setStatus('success', 'Ledger index refreshed.');
+            }
+          } catch (err) {
+            this.setStatus('error', err.message || 'Failed to sync ledger');
+          } finally {
+            this.syncing = false;
+          }
+        },
+
+        setStatus(type, message) {
+          this.status = { type, message };
+        },
+
+        openDropdown(name) {
+          this.dropdown.open = name;
+          this.dropdown.index = 0;
+        },
+
+        closeDropdown(name) {
+          if (this.dropdown.open === name) {
+            this.dropdown.open = null;
+          }
+        },
+
+        onDropdownInput(name) {
+          this.dropdown.open = name;
+          this.dropdown.index = 0;
+        },
+
+        onDropdownKey(event, name) {
+          if (event.key === 'Escape') {
+            this.closeDropdown(name);
+            return;
+          }
+
+          const items = name === 'payee' ? this.filteredPayees : this.filteredAccounts(name);
+          if (!items.length) return;
+
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (this.dropdown.open !== name) this.openDropdown(name);
+            this.dropdown.index = (this.dropdown.index + 1) % items.length;
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (this.dropdown.open !== name) this.openDropdown(name);
+            this.dropdown.index = (this.dropdown.index - 1 + items.length) % items.length;
+          } else if (event.key === 'Enter' && this.dropdown.open === name) {
+            event.preventDefault();
+            const chosen = items[this.dropdown.index];
+            if (chosen) {
+              if (name === 'payee') {
+                this.selectPayee(chosen);
+              } else {
+                this.selectAccount(name, chosen);
+              }
+            }
+          }
+        },
+
+        selectPayee(item) {
+          this.form.payee = item.payee;
+          if (item.top_expense) {
+            this.form.to_account = item.top_expense;
+            if (!this.currencyTouched && this.accountMeta[item.top_expense]?.currency) {
+              this.form.currency = this.accountMeta[item.top_expense].currency;
+            }
+          }
+          if (item.top_source) this.form.from_account = item.top_source;
+          if (item.last_narration) this.form.narration = item.last_narration;
+          this.closeDropdown('payee');
+        },
+
+        selectAccount(kind, acct) {
+          if (kind === 'to') {
+            this.form.to_account = acct;
+            if (!this.currencyTouched && this.accountMeta[acct]?.currency) {
+              this.form.currency = this.accountMeta[acct].currency;
+            }
+          } else {
+            this.form.from_account = acct;
+          }
+          this.closeDropdown(kind);
+        },
+
+        clearReceipt() {
+          this.$refs.receipt.value = '';
+          this.hasReceipt = false;
+        },
+
+        swapAccounts() {
+          const prevTo = this.form.to_account;
+          this.form.to_account = this.form.from_account;
+          this.form.from_account = prevTo;
+        },
+
+        handleGlobalKey(event) {
+          if (event.key === 'Escape') {
+            this.dropdown.open = null;
+            return;
+          }
+
+          if (event.altKey && event.key.toLowerCase() === 'r') {
+            event.preventDefault();
+            this.syncIndex(true);
+            return;
+          }
+
+          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+            event.preventDefault();
+            this.submit();
+            return;
+          }
+
+          if (event.key === '/') {
+            const tag = (document.activeElement?.tagName || '').toLowerCase();
+            if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+              event.preventDefault();
+              this.$refs.amount?.focus();
+            }
+          }
+        },
+
+        async submit() {
+          if (this.submitting) return;
+          this.submitting = true;
+          this.dropdown.open = null;
+          this.status.message = '';
+
+          try {
+            const payload = {
+              date: this.form.date,
+              amount: Number(this.form.amount),
+              currency: this.form.currency.trim().toUpperCase(),
+              payee: this.form.payee,
+              narration: this.form.narration,
+              to_account: this.form.to_account.trim(),
+              from_account: this.form.from_account.trim(),
+            };
+
+            const body = new FormData();
+            body.append('tx', JSON.stringify(payload));
+            const receipt = this.$refs.receipt.files[0];
+            if (receipt) body.append('receipt', receipt);
+
+            const res = await fetch('/api/transactions', {
+              method: 'POST',
+              body,
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed to save transaction');
+
+            if (data.index) {
+              this.applyIndex(data.index);
+            }
+            this.setStatus('success', `Saved: ${data.commit_message}` + (data.receipt ? ` · ${data.receipt}` : ''));
+            this.form.amount = '';
+            this.form.payee = '';
+            this.form.narration = '';
+            this.clearReceipt();
+            this.currencyTouched = false;
+            this.form.currency = this.defaultCurrency;
+            this.$nextTick(() => this.$refs.amount?.focus());
+          } catch (err) {
+            this.setStatus('error', err.message || 'Failed to save transaction');
+          } finally {
+            this.submitting = false;
+          }
+        },
+      };
+    }
+  </script>
+</body>
+</html>

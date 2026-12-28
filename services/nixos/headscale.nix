@@ -22,6 +22,11 @@
             type = "A";
             value = "100.64.0.1";
           }
+          {
+            name = "transactions.priv.dogbuilt.net";
+            type = "A";
+            value = "100.64.0.1";
+          }
         ];
         nameservers.global = [
           "9.9.9.9"
