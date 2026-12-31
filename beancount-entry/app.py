@@ -162,6 +162,14 @@ def run_git(args: list[str]) -> str:
     return proc.stdout.strip()
 
 
+def pull_ledger() -> None:
+    """Pull the latest ledger, dropping the cached index if anything changed. Hold _WRITE_LOCK."""
+    before = run_git(["rev-parse", "HEAD"])
+    run_git(["pull", "--rebase", "--autostash"])
+    if run_git(["rev-parse", "HEAD"]) != before:
+        _CACHE["index"] = None
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
@@ -169,10 +177,18 @@ def home(request: Request):
 
 @app.get("/api/index")
 def api_index(refresh: bool = False):
-    try:
-        return get_index(force=refresh)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to load ledger: {exc}")
+    with _WRITE_LOCK:
+        try:
+            pull_ledger()
+        except Exception as exc:
+            if refresh:
+                raise HTTPException(status_code=500, detail=f"Git pull failed: {exc}")
+            # Still show the page, using the local copy of the ledger.
+            logger.warning("Git pull failed, using local ledger: %s", exc)
+        try:
+            return get_index(force=refresh)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to load ledger: {exc}")
 
 
 def receipt_extension(receipt: UploadFile) -> str:
@@ -253,6 +269,13 @@ def save_transaction(tx: TransactionIn, receipt: UploadFile | None) -> dict:
     if tx.from_account == tx.to_account:
         raise HTTPException(status_code=400, detail="From and To accounts must be different.")
 
+    # Pull before checking accounts, so newly opened or renamed ones are recognized.
+    try:
+        pull_ledger()
+        base_commit = run_git(["rev-parse", "HEAD"])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Git pull failed: {exc}")
+
     index = get_index()
     valid_set = set(index["accounts"])
     if tx.from_account not in valid_set or tx.to_account not in valid_set:
@@ -262,12 +285,6 @@ def save_transaction(tx: TransactionIn, receipt: UploadFile | None) -> dict:
     if receipt:
         receipt_ext = receipt_extension(receipt)
         receipt_data, receipt_ext = compress_receipt(receipt.file.read(), receipt_ext)
-
-    try:
-        run_git(["pull", "--rebase", "--autostash"])
-        base_commit = run_git(["rev-parse", "HEAD"])
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Git pull failed: {exc}")
 
     TARGET_FILE.parent.mkdir(parents=True, exist_ok=True)
     previous_content = TARGET_FILE.read_text(encoding="utf-8") if TARGET_FILE.exists() else None
